@@ -8,7 +8,11 @@
 #define W NTSC_DUTY_WHITE
 
 /* Bit 3 of nibble is leftmost pixel (byte 0 in little-endian store). */
-const uint32_t ntsc_nibble_lut[16] = {
+#if NTSC_LUT_IN_SRAM
+uint32_t ntsc_nibble_lut[16] __attribute__((aligned(4))) = {
+#else
+const uint32_t ntsc_nibble_lut[16] __attribute__((aligned(4))) = {
+#endif
     PACK4(B, B, B, B), PACK4(B, B, B, W), PACK4(B, B, W, B), PACK4(B, B, W, W),
     PACK4(B, W, B, B), PACK4(B, W, B, W), PACK4(B, W, W, B), PACK4(B, W, W, W),
     PACK4(W, B, B, B), PACK4(W, B, B, W), PACK4(W, B, W, B), PACK4(W, B, W, W),
@@ -48,6 +52,7 @@ void ntsc_init(ntsc_video_t *v) {
     v->fb_1bpp = 0;
     v->fb_stride_bytes = 0;
     v->fb_height = 0;
+    v->fb_last_src_y = 0xFFFFu;
     v->fb_scale_y = 1;
 
     fill_black_line(v->line_buf[0], v->width);
@@ -83,8 +88,29 @@ void ntsc_set_1bpp_mode(ntsc_video_t *v, const uint8_t *fb, uint16_t width_px,
     v->fb_1bpp = fb;
     v->fb_stride_bytes = (uint16_t)(width_px >> 3);
     v->fb_height = height_px;
+    v->fb_last_src_y = 0xFFFFu;
     v->fb_scale_y = (scale_y == 0u) ? 1u : scale_y;
     v->mode = NTSC_MODE_FB_1BPP;
+}
+
+static uint16_t fb_src_row(uint16_t y, uint8_t scale_y) {
+    if (scale_y <= 1u) {
+        return y;
+    }
+    if (scale_y == 2u) {
+        return (uint16_t)(y >> 1);
+    }
+    if (scale_y == 4u) {
+        return (uint16_t)(y >> 2);
+    }
+    /* Avoid libgcc software division on RV32EC and Cortex-M0. */
+    uint16_t rem = y;
+    uint16_t q = 0u;
+    while (rem >= scale_y) {
+        rem = (uint16_t)(rem - scale_y);
+        q++;
+    }
+    return q;
 }
 
 ntsc_line_kind_t ntsc_classify_line(const ntsc_video_t *v, uint16_t raw_line) {
@@ -245,22 +271,7 @@ void ntsc_render_scanline(const ntsc_video_t *v, uint8_t *dst, uint16_t y) {
     }
 
     case NTSC_MODE_FB_1BPP: {
-        uint32_t src_y;
-        if (v->fb_scale_y == 1u) {
-            src_y = (uint32_t)y;
-        } else if (v->fb_scale_y == 2u) {
-            src_y = (uint32_t)(y >> 1);
-        } else if (v->fb_scale_y == 4u) {
-            src_y = (uint32_t)(y >> 2);
-        } else {
-            /* Avoid libgcc software division on RV32EC and Cortex-M0. */
-            uint32_t rem = (uint32_t)y;
-            src_y = 0u;
-            while (rem >= v->fb_scale_y) {
-                rem -= v->fb_scale_y;
-                src_y++;
-            }
-        }
+        uint32_t src_y = fb_src_row(y, v->fb_scale_y);
         if (v->fb_1bpp == 0 || src_y >= v->fb_height) {
             fill_black_line(dst, v->width);
             break;
@@ -305,29 +316,32 @@ void ntsc_finish_line(ntsc_video_t *v) {
     uint16_t raw_line = v->current_line;
     ntsc_line_kind_t kind = ntsc_classify_line(v, raw_line);
 
-#if NTSC_DOUBLE_BUFFER
     if (kind == NTSC_LINE_ACTIVE) {
-        uint8_t next_buf = (uint8_t)(v->active_buf_idx ^ 1u);
         uint16_t next_active_y = (uint16_t)(raw_line - NTSC_FIRST_ACTIVE_LINE + 1u);
         if (next_active_y < v->active_lines) {
-            ntsc_render_scanline(v, v->line_buf[next_buf], next_active_y);
+            uint8_t need_render = 1u;
+            if (v->mode == NTSC_MODE_FB_1BPP && v->fb_scale_y > 1u) {
+                uint16_t next_src_y = fb_src_row(next_active_y, v->fb_scale_y);
+                /* Reuse the current duty buffer on repeated vertical lines. */
+                need_render = (next_src_y != v->fb_last_src_y) ? 1u : 0u;
+                v->fb_last_src_y = next_src_y;
+            }
+            if (need_render) {
+#if NTSC_DOUBLE_BUFFER
+                uint8_t next_buf = (uint8_t)(v->active_buf_idx ^ 1u);
+                ntsc_render_scanline(v, v->line_buf[next_buf], next_active_y);
+                v->active_buf_idx = next_buf;
+#else
+                ntsc_render_scanline(v, v->line_buf[0], next_active_y);
+#endif
+            }
         }
-        v->active_buf_idx = next_buf;
     } else if (raw_line == (uint16_t)(NTSC_FIRST_ACTIVE_LINE - 1u)) {
         /* Pre-render scanline 0 on the blanking line before active video. */
         v->active_buf_idx = 0;
+        v->fb_last_src_y = 0u;
         ntsc_render_scanline(v, v->line_buf[0], 0u);
     }
-#else
-    if (kind == NTSC_LINE_ACTIVE) {
-        uint16_t next_active_y = (uint16_t)(raw_line - NTSC_FIRST_ACTIVE_LINE + 1u);
-        if (next_active_y < v->active_lines) {
-            ntsc_render_scanline(v, v->line_buf[0], next_active_y);
-        }
-    } else if (raw_line == (uint16_t)(NTSC_FIRST_ACTIVE_LINE - 1u)) {
-        ntsc_render_scanline(v, v->line_buf[0], 0u);
-    }
-#endif
 
     raw_line++;
     if (raw_line >= NTSC_TOTAL_LINES) {

@@ -228,6 +228,23 @@ static int run_tests(void) {
         ntsc_gfx_blit_8x8(g_fb1bpp, 256u, 64u, (uint16_t)(72u + i * 8u), 28u, lbl[i]);
     }
     ntsc_set_1bpp_mode(&g_video, g_fb1bpp, 256u, 64u, 3u);
+    /* Verify scale_y repeat-row skip matches direct scanline rendering across all 192 lines. */
+    g_video.current_line = 0;
+    for (uint16_t raw = 0; raw < NTSC_TOTAL_LINES; ++raw) {
+        const uint8_t *dma_buf = 0;
+        ntsc_line_kind_t kind = ntsc_step_line(&g_video, &dma_buf);
+        if (kind == NTSC_LINE_ACTIVE && dma_buf != 0) {
+            uint16_t y = (uint16_t)(raw - NTSC_FIRST_ACTIVE_LINE);
+            ntsc_render_scanline(&g_video, g_ref_line, y);
+            for (uint16_t x = 0; x < g_video.width; ++x) {
+                if (dma_buf[x] != g_ref_line[x]) {
+                    sim_puts("FAIL 1bpp_scale_y_reuse\n");
+                    fails++;
+                    break;
+                }
+            }
+        }
+    }
     dump_frame("fb1bpp", &g_video);
 
     /* 5. Framebufferless callback mode. */

@@ -68,11 +68,16 @@ typedef struct {
     const uint8_t *fb_1bpp;
     uint16_t fb_stride_bytes;
     uint16_t fb_height;
+    uint16_t fb_last_src_y;
     uint8_t fb_scale_y;
 } ntsc_video_t;
 
 /* 64-byte nibble-to-PWM-duty lookup table (4 pixels per 32-bit word). */
+#if NTSC_LUT_IN_SRAM
+extern uint32_t ntsc_nibble_lut[16];
+#else
 extern const uint32_t ntsc_nibble_lut[16];
+#endif
 
 void ntsc_init(ntsc_video_t *v);
 void ntsc_set_callback_mode(ntsc_video_t *v, ntsc_scanline_cb_t cb, void *ctx);

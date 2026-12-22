@@ -5,6 +5,7 @@ option(NTSC_USE_ASM "Enable architecture-specific assembly kernels" OFF)
 option(NTSC_STANDARD_PAL "Build PAL-50 timing instead of NTSC 240p" OFF)
 option(NTSC_DOUBLE_BUFFER "Use ping-pong 2-line duty buffer" ON)
 option(NTSC_HAL_USE_DMA "Use TIM1_UP DMA instead of CPU-fed PWM loop" ON)
+option(NTSC_LUT_IN_SRAM "Place 64-byte nibble LUT in SRAM" ON)
 set(NTSC_WIDTH "256" CACHE STRING "Active horizontal pixels (multiple of 8)")
 
 set(CORE_SOURCES
@@ -23,6 +24,7 @@ function(configure_ntsc_target target)
         NTSC_STANDARD_PAL=$<BOOL:${NTSC_STANDARD_PAL}>
         NTSC_DOUBLE_BUFFER=$<BOOL:${NTSC_DOUBLE_BUFFER}>
         NTSC_HAL_USE_DMA=$<BOOL:${NTSC_HAL_USE_DMA}>
+        NTSC_LUT_IN_SRAM=$<BOOL:${NTSC_LUT_IN_SRAM}>
     )
 endfunction()
 

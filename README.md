@@ -11,8 +11,9 @@ The driver outputs composite video from one timer pin (`TIM1_CH1`) through one s
 - Supports three video modes inside 2 KB of SRAM:
   - Framebufferless scanline callback mode (0 bytes video buffer).
   - MS-DOS text mode with 1-byte cells (ASCII with bit-7 invert) or 2-byte cells (character with invert, underline, and blink).
-  - 1bpp framebuffer mode with integer vertical scaling and optional inline drawing helpers.
-- Uses a row-transposed 8x8 font (1024 B in Flash) and a 64-byte nibble lookup table.
+  - 1bpp framebuffer mode with integer vertical scaling (reuses repeated lines without re-expanding) and optional inline drawing helpers.
+- Uses a row-transposed 8x8 font (1024 B in Flash) and a 64-byte nibble lookup table in SRAM (default) for 0-wait lookups.
+- Disables `CC2` interrupts during the 70 VSYNC and blanking lines to reduce ISR overhead.
 - Provides an O(1) ring-scrolled console API (`ntsc_con_putc`, `ntsc_con_puts`, `ntsc_con_goto`, `ntsc_con_set_attr`, `ntsc_con_clear`).
 - Uses direct register access with no vendor SDK dependency.
 
@@ -64,10 +65,8 @@ One NTSC line equals 3051 cycles at 48 MHz (1525 cycles at 24 MHz). The HBLANK w
 
 | Target | Configuration | Flash (`text + data`) | SRAM (`data + bss`) |
 | --- | --- | ---: | ---: |
-| `fw_ch32v003.elf` | NTSC, 32x24 1B text, ping-pong DMA | 5,256 B (32.1% of 16 KB) | 1,352 B (66.0% of 2 KB) |
-| `fw_ch32v003.elf` | PAL-50, 32x24 1B text, single-line CPU-fed | 5,108 B (31.2% of 16 KB) | 1,092 B (53.3% of 2 KB) |
-| `fw_py32f003.elf` | NTSC, 32x24 2B DOS text, ping-pong DMA | 4,516 B (13.8% of 32 KB) | 2,116 B (51.7% of 4 KB) |
-| `fw_py32f003.elf` | PAL-50, 32x24 2B DOS text, single-line CPU-fed | 4,344 B (13.3% of 32 KB) | 1,856 B (45.3% of 4 KB) |
+| `fw_ch32v003.elf` | NTSC, 32x24 1B text, ping-pong DMA, SRAM LUT | 5,512 B (33.6% of 16 KB) | 1,416 B (69.1% of 2 KB) |
+| `fw_py32f003.elf` | NTSC, 32x24 2B DOS text, ping-pong DMA, SRAM LUT | 4,748 B (14.5% of 32 KB) | 2,180 B (53.2% of 4 KB) |
 
 ## Repository Structure
 
@@ -91,6 +90,7 @@ Pass these options to CMake:
 | `NTSC_STANDARD_PAL` | `OFF` | Selects PAL-50 (312 lines) instead of NTSC 240p (262 lines) |
 | `NTSC_DOUBLE_BUFFER` | `ON` | Uses a 2-line ping-pong buffer (`OFF` uses a single line) |
 | `NTSC_HAL_USE_DMA` | `ON` | Uses `TIM1_UP` DMA (`OFF` uses the 8-cycle/pixel CPU loop) |
+| `NTSC_LUT_IN_SRAM` | `ON` | Places the 64-byte nibble LUT in SRAM (`OFF` keeps it in Flash) |
 | `NTSC_WIDTH` | `256` | Sets active horizontal width in pixels (multiple of 8) |
 
 ## Build and Run Simulation

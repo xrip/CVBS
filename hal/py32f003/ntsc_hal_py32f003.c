@@ -78,7 +78,8 @@ void ntsc_hal_py32f003_init(ntsc_video_t *video) {
     PY32_TIM3->CCR2 = ACTIVE_START_TICKS;
     PY32_TIM3->EGR = 1u;
     PY32_TIM3->SR = 0u;
-    PY32_TIM3->DIER = (1u << 0) | (1u << 1) | (1u << 2);
+    /* Enable Update (line start) and CC1 (sync end); CC2 enables on active lines only. */
+    PY32_TIM3->DIER = (1u << 0) | (1u << 1);
 
     PY32_NVIC_ISER = PY32_TIM3_IRQ_BIT;
 }
@@ -108,16 +109,26 @@ void ntsc_hal_py32f003_tim3_isr(void) {
 #endif
         g_current_kind = ntsc_begin_line(g_hal_video, &g_pending_dma_buf);
         PY32_TIM3->CCR1 = (g_current_kind == NTSC_LINE_VSYNC) ? VSYNC_LONG_TICKS : HSYNC_TICKS;
+        /* Keep CC2 IRQ off during VSYNC and blanking lines to save 70 IRQs/frame. */
+        if (g_current_kind == NTSC_LINE_ACTIVE) {
+            PY32_TIM3->SR = ~(1u << 2);
+            PY32_TIM3->DIER |= (1u << 2);
+        } else {
+            PY32_TIM3->DIER &= ~(1u << 2);
+        }
     }
 
     if (sr & (1u << 1)) {
         /* End of HSYNC/VSYNC pulse: return to 0.25 V black level. */
         PY32_TIM1->CCR1 = NTSC_DUTY_BLACK;
+        if (g_current_kind != NTSC_LINE_ACTIVE) {
+            ntsc_finish_line(g_hal_video);
+        }
     }
 
-    if (sr & (1u << 2)) {
+    if ((sr & (1u << 2)) && g_current_kind == NTSC_LINE_ACTIVE) {
         /* Start DMA immediately at CC2 for zero horizontal jitter, then render line N+1. */
-        if (g_current_kind == NTSC_LINE_ACTIVE && g_pending_dma_buf != 0) {
+        if (g_pending_dma_buf != 0) {
 #if NTSC_HAL_USE_DMA
             py32_dma_ch_t *ch1 = &PY32_DMA1->CH[0];
             ch1->CCR &= ~1u;

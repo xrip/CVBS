@@ -26,6 +26,11 @@
 #define NTSC_USE_ASM 0
 #endif
 
+/* 1 = place 64-byte nibble LUT in SRAM (.data) to avoid Flash wait states. */
+#ifndef NTSC_LUT_IN_SRAM
+#define NTSC_LUT_IN_SRAM 1
+#endif
+
 /*
  * TIM1 PWM carrier settings for 48 MHz default clock:
  *   ARR = 3 -> 4 ticks per PWM period -> 12 MHz PWM carrier.

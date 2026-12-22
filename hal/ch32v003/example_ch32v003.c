@@ -42,13 +42,23 @@ __attribute__((naked, section(".text.start")))
 void _start(void) {
     __asm__ volatile(
         "la sp, _estack\n"
-        "la a0, _sbss\n"
+        /* Copy .data (including SRAM nibble LUT) from Flash to SRAM. */
+        "la a0, _sdata\n"
+        "la a1, _edata\n"
+        "la a2, _sidata\n"
+        "0: bgeu a0, a1, 1f\n"
+        "lw a3, 0(a2)\n"
+        "sw a3, 0(a0)\n"
+        "addi a0, a0, 4\n"
+        "addi a2, a2, 4\n"
+        "j 0b\n"
+        "1: la a0, _sbss\n"
         "la a1, _ebss\n"
-        "1: bgeu a0, a1, 2f\n"
+        "2: bgeu a0, a1, 3f\n"
         "sw zero, 0(a0)\n"
         "addi a0, a0, 4\n"
-        "j 1b\n"
-        "2: call main\n"
-        "3: j 3b\n"
+        "j 2b\n"
+        "3: call main\n"
+        "4: j 4b\n"
     );
 }

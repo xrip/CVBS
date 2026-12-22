@@ -67,8 +67,8 @@ void ntsc_hal_ch32v003_init(ntsc_video_t *video) {
     CH32_TIM2->CH2CVR = ACTIVE_START_TICKS;
     CH32_TIM2->SWEVGR = 1u;
     CH32_TIM2->INTFR = 0u;
-    /* Enable Update (line start), CC1 (sync end), and CC2 (active video start). */
-    CH32_TIM2->DMAINTENR = (1u << 0) | (1u << 1) | (1u << 2);
+    /* Enable Update (line start) and CC1 (sync end); CC2 enables on active lines only. */
+    CH32_TIM2->DMAINTENR = (1u << 0) | (1u << 1);
 
     CH32_PFIC_IENR2 = CH32_TIM2_IRQ_BIT;
 }
@@ -98,16 +98,26 @@ void ntsc_hal_ch32v003_tim2_isr(void) {
 #endif
         g_current_kind = ntsc_begin_line(g_hal_video, &g_pending_dma_buf);
         CH32_TIM2->CH1CVR = (g_current_kind == NTSC_LINE_VSYNC) ? VSYNC_LONG_TICKS : HSYNC_TICKS;
+        /* Keep CC2 IRQ off during VSYNC and blanking lines to save 70 IRQs/frame. */
+        if (g_current_kind == NTSC_LINE_ACTIVE) {
+            CH32_TIM2->INTFR = ~(1u << 2);
+            CH32_TIM2->DMAINTENR |= (1u << 2);
+        } else {
+            CH32_TIM2->DMAINTENR &= ~(1u << 2);
+        }
     }
 
     if (sr & (1u << 1)) {
         /* End of HSYNC/VSYNC pulse: return to 0.25 V black level. */
         CH32_TIM1->CH1CVR = NTSC_DUTY_BLACK;
+        if (g_current_kind != NTSC_LINE_ACTIVE) {
+            ntsc_finish_line(g_hal_video);
+        }
     }
 
-    if (sr & (1u << 2)) {
+    if ((sr & (1u << 2)) && g_current_kind == NTSC_LINE_ACTIVE) {
         /* Start DMA immediately at CC2 for zero horizontal jitter, then render line N+1. */
-        if (g_current_kind == NTSC_LINE_ACTIVE && g_pending_dma_buf != 0) {
+        if (g_pending_dma_buf != 0) {
 #if NTSC_HAL_USE_DMA
             ch32_dma_ch_t *ch5 = &CH32_DMA1->CH[4];
             ch5->CFGR &= ~1u;

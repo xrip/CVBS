@@ -7,6 +7,9 @@ static ntsc_video_t g_video;
 static uint8_t g_text_buf[32 * 24 * 2];
 
 extern uint32_t _estack;
+extern uint32_t _sidata;
+extern uint32_t _sdata;
+extern uint32_t _edata;
 extern uint32_t _sbss;
 extern uint32_t _ebss;
 
@@ -56,6 +59,11 @@ int main(void) {
 }
 
 void Reset_Handler(void) {
+    /* Copy .data (including SRAM nibble LUT) from Flash to SRAM. */
+    uint32_t *src = &_sidata;
+    for (uint32_t *dst = &_sdata; dst < &_edata; ++dst, ++src) {
+        *dst = *src;
+    }
     for (uint32_t *p = &_sbss; p < &_ebss; ++p) {
         *p = 0u;
     }

@@ -141,10 +141,10 @@ void ntsc_render_text1b_c(uint8_t *dst, const uint8_t *row_cells,
     uint32_t *d32 = (uint32_t *)dst;
     const uint32_t *lut = ntsc_nibble_lut;
     while (cols != 0u) {
-        int32_t cell = (int8_t)(*row_cells++);
-        /* Sign extension of bit 7 builds a branchless invert mask. */
-        uint32_t inv_mask = (uint32_t)(cell >> 31);
-        uint32_t glyph = font_row[(uint32_t)cell & 0x7Fu] ^ inv_mask;
+        uint32_t cell = *row_cells++;
+        /* Standard unsigned negate builds 0 or 0xFFFFFFFF without signed shift. */
+        uint32_t inv_mask = 0u - (cell >> 7);
+        uint32_t glyph = font_row[cell & 0x7Fu] ^ inv_mask;
         d32[0] = lut[(glyph >> 4) & 0x0Fu];
         d32[1] = lut[glyph & 0x0Fu];
         d32 += 2;
@@ -213,31 +213,7 @@ void ntsc_render_scanline(const ntsc_video_t *v, uint8_t *dst, uint16_t y) {
         }
         break;
 
-    case NTSC_MODE_TEXT_1B: {
-        uint32_t row = (uint32_t)(y >> 3);
-        if (v->text_buf == 0 || row >= v->text_rows) {
-            fill_black_line(dst, v->width);
-            break;
-        }
-        uint32_t phys_row = row + v->text_top_row;
-        if (phys_row >= v->text_rows) {
-            phys_row -= v->text_rows;
-        }
-        uint32_t cols = (v->text_cols < max_bytes) ? v->text_cols : max_bytes;
-        const uint8_t *row_cells = v->text_buf + phys_row * v->text_cols;
-        const uint8_t *font_row = ntsc_font8x8_rows[y & 7u];
-#if NTSC_USE_ASM
-        ntsc_render_text1b_asm(dst, row_cells, font_row, cols);
-#else
-        ntsc_render_text1b_c(dst, row_cells, font_row, cols);
-#endif
-        if (cols < max_bytes) {
-            fill_black_line(dst + (cols << 3), (uint16_t)((max_bytes - cols) << 3));
-        }
-        apply_cursor_overlay(v, dst, y);
-        break;
-    }
-
+    case NTSC_MODE_TEXT_1B:
     case NTSC_MODE_TEXT_2B: {
         uint32_t row = (uint32_t)(y >> 3);
         if (v->text_buf == 0 || row >= v->text_rows) {
@@ -249,20 +225,29 @@ void ntsc_render_scanline(const ntsc_video_t *v, uint8_t *dst, uint16_t y) {
             phys_row -= v->text_rows;
         }
         uint32_t cols = (v->text_cols < max_bytes) ? v->text_cols : max_bytes;
-        const uint8_t *row_cells = v->text_buf + (phys_row * v->text_cols * 2u);
         const uint8_t *font_row = ntsc_font8x8_rows[y & 7u];
-        uint32_t flags = cols;
-        if ((y & 7u) == 7u) {
-            flags |= NTSC_TEXT2B_UNDERLINE_ROW;
-        }
-        if ((v->frame_count >> NTSC_BLINK_SHIFT) & 1u) {
-            flags |= NTSC_TEXT2B_BLINK_HIDE;
-        }
+        if (v->mode == NTSC_MODE_TEXT_1B) {
+            const uint8_t *row_cells = v->text_buf + phys_row * v->text_cols;
 #if NTSC_USE_ASM
-        ntsc_render_text2b_asm(dst, row_cells, font_row, flags);
+            ntsc_render_text1b_asm(dst, row_cells, font_row, cols);
 #else
-        ntsc_render_text2b_c(dst, row_cells, font_row, flags);
+            ntsc_render_text1b_c(dst, row_cells, font_row, cols);
 #endif
+        } else {
+            const uint8_t *row_cells = v->text_buf + (phys_row * v->text_cols * 2u);
+            uint32_t flags = cols;
+            if ((y & 7u) == 7u) {
+                flags |= NTSC_TEXT2B_UNDERLINE_ROW;
+            }
+            if ((v->frame_count >> NTSC_BLINK_SHIFT) & 1u) {
+                flags |= NTSC_TEXT2B_BLINK_HIDE;
+            }
+#if NTSC_USE_ASM
+            ntsc_render_text2b_asm(dst, row_cells, font_row, flags);
+#else
+            ntsc_render_text2b_c(dst, row_cells, font_row, flags);
+#endif
+        }
         if (cols < max_bytes) {
             fill_black_line(dst + (cols << 3), (uint16_t)((max_bytes - cols) << 3));
         }

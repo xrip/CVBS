@@ -10,32 +10,12 @@ static ntsc_video_t *g_hal_video = 0;
 static const uint8_t *g_pending_dma_buf = 0;
 static ntsc_line_kind_t g_current_kind = NTSC_LINE_BLANK;
 
-static void clock_init_py32(void) {
-    /* Load 24 MHz factory HSI trim from system memory (0x1FFF0F10). */
-    uint32_t hsi24_trim = *(volatile const uint32_t *)0x1FFF0F10u;
-    PY32_RCC->ICSCR = (PY32_RCC->ICSCR & ~0x0000FFFFu) | (hsi24_trim & 0x0000FFFFu);
-    while ((PY32_RCC->CR & (1u << 10)) == 0u) {
-    }
-
-#if NTSC_SYSCLK_HZ > 24000000u
-    /* Set 1 Flash wait state and enable PLL (24 MHz HSI x 2 = 48 MHz). */
-    PY32_FLASH->ACR = 1u;
-    PY32_RCC->PLLCFGR = 0u;             /* PLLSRC = HSI */
-    PY32_RCC->CR |= (1u << 24);         /* PLLON */
-    while ((PY32_RCC->CR & (1u << 25)) == 0u) {
-    }
-    PY32_RCC->CFGR = (PY32_RCC->CFGR & ~0x7u) | 0x2u; /* SW = PLL */
-    while (((PY32_RCC->CFGR >> 3) & 0x7u) != 0x2u) {
-    }
-#endif
-}
-
 void ntsc_hal_py32f003_init(ntsc_video_t *video) {
     g_hal_video = video;
     g_pending_dma_buf = 0;
     g_current_kind = NTSC_LINE_BLANK;
 
-    clock_init_py32();
+    py32_clock_init(NTSC_SYSCLK_HZ);
 
     /* Enable GPIOA, DMA1, TIM3, SYSCFG, and TIM1 clocks. */
     PY32_RCC->IOPENR  |= (1u << 0);     /* GPIOAEN */

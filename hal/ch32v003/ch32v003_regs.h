@@ -84,4 +84,15 @@ typedef struct {
 #define CH32_RCC_APB2_TIM1  (1u << 11)
 #define CH32_RCC_APB1_TIM2  (1u << 0)
 
+static inline void ch32_clock_init_48mhz(void) {
+    /* Set 1 Flash wait state before switching HSI 24 MHz x 2 PLL to 48 MHz. */
+    CH32_FLASH->ACTLR = 1u;
+    CH32_RCC->CTLR |= (1u << 24);
+    while ((CH32_RCC->CTLR & (1u << 25)) == 0u) {
+    }
+    CH32_RCC->CFGR0 = (CH32_RCC->CFGR0 & ~0x000000F3u) | 0x00000002u;
+    while (((CH32_RCC->CFGR0 >> 2) & 3u) != 2u) {
+    }
+}
+
 #endif /* CH32V003_REGS_H */

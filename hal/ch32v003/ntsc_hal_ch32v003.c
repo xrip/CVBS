@@ -10,24 +10,12 @@ static ntsc_video_t *g_hal_video = 0;
 static const uint8_t *g_pending_dma_buf = 0;
 static ntsc_line_kind_t g_current_kind = NTSC_LINE_BLANK;
 
-static void clock_init_48mhz(void) {
-    /* Set 1 Flash wait state before switching to 48 MHz. */
-    CH32_FLASH->ACTLR = 1u;
-    /* Enable PLL (HSI 24 MHz x 2 = 48 MHz). */
-    CH32_RCC->CTLR |= (1u << 24);
-    while ((CH32_RCC->CTLR & (1u << 25)) == 0u) {
-    }
-    CH32_RCC->CFGR0 = (CH32_RCC->CFGR0 & ~0x000000F3u) | 0x00000002u;
-    while (((CH32_RCC->CFGR0 >> 2) & 3u) != 2u) {
-    }
-}
-
 void ntsc_hal_ch32v003_init(ntsc_video_t *video) {
     g_hal_video = video;
     g_pending_dma_buf = 0;
     g_current_kind = NTSC_LINE_BLANK;
 
-    clock_init_48mhz();
+    ch32_clock_init_48mhz();
 
     /* Enable DMA1, AFIO, GPIOD, TIM1, and TIM2 clocks. */
     CH32_RCC->AHBPCENR |= CH32_RCC_AHB_DMA1;

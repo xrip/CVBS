@@ -139,23 +139,23 @@ vga_render_text16_asm:
     andi    t0, a1, 1
     bnez    t0, .Lvt16_unaligned
 
+    /* Count 2-cell pairs in a3; save only the odd-tail bit outside the loop. */
     srli    t0, a3, 1
     beqz    t0, .Lvt16_tail
-    slli    t0, t0, 2               /* 4 bytes per 2 cells */
-    add     t0, a1, t0
-    andi    a3, a3, 1
-    /* Keep loop end pointer on stack while s0 and s1 hold both LUT bases. */
+    andi    a4, a3, 1
     addi    sp, sp, -4
-    sw      t0, 0(sp)
+    sw      a4, 0(sp)
+    mv      a3, t0
 
 .Lvt16_loop2:
     RV_VGA_TEXT16_CELL 0
     RV_VGA_TEXT16_CELL 1
-    lw      t0, 0(sp)
     addi    a1, a1, 4
     addi    a0, a0, 16
-    bne     a1, t0, .Lvt16_loop2
+    addi    a3, a3, -1
+    bnez    a3, .Lvt16_loop2
 
+    lw      a3, 0(sp)
     addi    sp, sp, 4
     beqz    a3, .Lvt16_pop
 .Lvt16_tail:

@@ -39,12 +39,9 @@ const uint32_t vga_color_splat_lut[16] __attribute__((aligned(4))) = {
 #undef SPLAT4
 
 static void fill_black_line(uint8_t *dst, uint16_t width) {
-    uint32_t *d32 = (uint32_t *)dst;
-    uint16_t words = (uint16_t)(width >> 2);
-    for (uint16_t i = 0; i < words; ++i) {
-        d32[i] = 0u;
+    for (uint16_t i = 0; i <= width; ++i) {
+        dst[i] = 0u;
     }
-    dst[width] = 0u;
 }
 
 static uint16_t scale_src_row(uint16_t y, uint8_t scale_y) {

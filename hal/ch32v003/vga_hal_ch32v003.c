@@ -7,19 +7,9 @@
 
 static vga_video_t *g_vga_hal = 0;
 
-static void clock_init_48mhz(void) {
-    CH32_FLASH->ACTLR = 1u;
-    CH32_RCC->CTLR |= (1u << 24);
-    while ((CH32_RCC->CTLR & (1u << 25)) == 0u) {
-    }
-    CH32_RCC->CFGR0 = (CH32_RCC->CFGR0 & ~0x000000F3u) | 0x00000002u;
-    while (((CH32_RCC->CFGR0 >> 2) & 3u) != 2u) {
-    }
-}
-
 void vga_hal_ch32v003_init(vga_video_t *video) {
     g_vga_hal = video;
-    clock_init_48mhz();
+    ch32_clock_init_48mhz();
 
     CH32_RCC->AHBPCENR |= CH32_RCC_AHB_DMA1;
     CH32_RCC->APB2PCENR |= CH32_RCC_APB2_AFIO | CH32_RCC_APB2_GPIOC

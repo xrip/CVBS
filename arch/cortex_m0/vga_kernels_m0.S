@@ -33,31 +33,52 @@ vga_expand_4bpp_asm:
     beq     .Lm0_v4_ret
     push    {r4, r5, r6, r7, lr}
 
-    /* Use SWAR 32-bit word loads when src is 4-byte aligned and width >= 4. */
+    /* Use 2x-unrolled SWAR (8 bytes = 16 pixels) when aligned and width >= 8. */
     lsls    r4, r1, #30
     bne     .Lm0_v4_byte_setup
     lsrs    r4, r2, #2
     beq     .Lm0_v4_byte_setup
-    lsls    r4, r4, #2
-    adds    r4, r1, r4
-    mov     ip, r4                  /* ip = src_end4 */
-    lsls    r2, r2, #30
-    lsrs    r2, r2, #30
-    mov     lr, r2                  /* tail bytes (0..3) */
 
     ldr     r6, =0x000F000F
     ldr     r7, =0x00FF0000
+    mov     lr, r2
 
-.Lm0_v4_word_loop:
-    ldmia   r1!, {r3}               /* load 4 bytes = 8 pixels in 2 cycles */
+    lsrs    r4, r2, #3
+    beq     .Lm0_v4_word1_check
+    lsls    r4, r4, #3
+    adds    r4, r1, r4
+    mov     ip, r4
+    lsls    r2, r2, #29
+    lsrs    r2, r2, #29             /* tail bytes (0..7) */
+    mov     lr, r2
+
+.Lm0_v4_word2_loop:
+    ldmia   r1!, {r3}
     M0_UNPACK_4PX r4, r5
     lsrs    r3, r3, #16
     M0_UNPACK_4PX r5, r2
-    stmia   r0!, {r4, r5}           /* store 8 pixels in 3 cycles */
+    stmia   r0!, {r4, r5}
+    ldmia   r1!, {r3}
+    M0_UNPACK_4PX r4, r5
+    lsrs    r3, r3, #16
+    M0_UNPACK_4PX r5, r2
+    stmia   r0!, {r4, r5}
     cmp     r1, ip
-    bne     .Lm0_v4_word_loop
+    bne     .Lm0_v4_word2_loop
 
     mov     r2, lr
+.Lm0_v4_word1_check:
+    lsrs    r4, r2, #2
+    beq     .Lm0_v4_tail_check
+    ldmia   r1!, {r3}
+    M0_UNPACK_4PX r4, r5
+    lsrs    r3, r3, #16
+    M0_UNPACK_4PX r5, r2
+    stmia   r0!, {r4, r5}
+    mov     r2, lr
+    lsls    r2, r2, #30
+    lsrs    r2, r2, #30
+.Lm0_v4_tail_check:
     cmp     r2, #0
     beq     .Lm0_v4_pop
 
@@ -196,30 +217,26 @@ vga_render_text16_asm:
  * void vga_expand_1bpp_asm(uint8_t *dst, const uint8_t *src,
  *                          uint32_t width_bytes, uint32_t fg_bg_attr)
  *   r0 = dst, r1 = src, r2 = width_bytes, r3 = (bg << 4) | fg
- *   r3 = mask_lut, r6 = 0x3C, r7 = diff4, r8 = bg4, ip = end
+ *   Keeps r6 = bg4 and r7 = diff4 in low registers (no high-register swaps).
  * ========================================================================= */
-    .macro M0_VGA_1BPP_PAIR shift_hi, shift_lo
-    .if \shift_hi == 28
-    lsrs    r4, r2, #28
-    lsls    r4, r4, #2
+    .macro M0_VGA_1BPP_BYTE is_last
+    lsls    r5, r2, #28
+    lsrs    r5, r5, #26             /* (lo_nibble) * 4 */
+    .if \is_last
+    lsrs    r4, r2, #4
+    lsls    r4, r4, #2              /* upper bits of r2 are already 0 */
     .else
-    lsrs    r4, r2, #\shift_hi
-    ands    r4, r6
+    lsrs    r2, r2, #4
+    lsls    r4, r2, #28
+    lsrs    r4, r4, #26             /* (hi_nibble) * 4 */
+    lsrs    r2, r2, #4
     .endif
     ldr     r4, [r3, r4]
     ands    r4, r7
-    .if \shift_lo == 0
-    lsls    r5, r2, #2
-    .else
-    lsrs    r5, r2, #\shift_lo
-    .endif
-    ands    r5, r6
+    eors    r4, r6
     ldr     r5, [r3, r5]
     ands    r5, r7
-    mov     r7, r8                  /* bg4 */
-    eors    r4, r7
-    eors    r5, r7
-    mov     r7, r9                  /* restore diff4 */
+    eors    r5, r6
     stmia   r0!, {r4, r5}
     .endm
 
@@ -230,9 +247,6 @@ vga_expand_1bpp_asm:
     cmp     r2, #0
     beq     .Lm0_v1_ret
     push    {r4, r5, r6, r7, lr}
-    mov     r4, r8
-    mov     r5, r9
-    push    {r4, r5}
 
     movs    r6, #0x3C
     ldr     r5, =vga_color_splat_lut
@@ -241,10 +255,9 @@ vga_expand_1bpp_asm:
     ldr     r4, [r5, r4]            /* fg4 */
     lsrs    r7, r3, #2
     ands    r7, r6
-    ldr     r7, [r5, r7]            /* bg4 */
-    mov     r8, r7                  /* r8 = bg4 */
-    eors    r7, r4                  /* r7 = diff4 */
-    mov     r9, r7                  /* r9 = diff4 backup */
+    ldr     r6, [r5, r7]            /* r6 = bg4 */
+    movs    r7, r4
+    eors    r7, r6                  /* r7 = diff4 = fg4 ^ bg4 */
     ldr     r3, =vga_nibble_mask_lut
 
     lsls    r4, r1, #30
@@ -260,10 +273,10 @@ vga_expand_1bpp_asm:
 
 .Lm0_v1_word_loop:
     ldmia   r1!, {r2}               /* 4 bytes = 32 pixels */
-    M0_VGA_1BPP_PAIR 2,  0
-    M0_VGA_1BPP_PAIR 10, 6
-    M0_VGA_1BPP_PAIR 18, 14
-    M0_VGA_1BPP_PAIR 28, 22
+    M0_VGA_1BPP_BYTE 0
+    M0_VGA_1BPP_BYTE 0
+    M0_VGA_1BPP_BYTE 0
+    M0_VGA_1BPP_BYTE 1
     cmp     r1, ip
     bne     .Lm0_v1_word_loop
 
@@ -277,14 +290,11 @@ vga_expand_1bpp_asm:
 .Lm0_v1_byte_loop:
     ldrb    r2, [r1, #0]
     adds    r1, r1, #1
-    M0_VGA_1BPP_PAIR 2, 0
+    M0_VGA_1BPP_BYTE 1
     cmp     r1, ip
     bne     .Lm0_v1_byte_loop
 
 .Lm0_v1_pop:
-    pop     {r4, r5}
-    mov     r8, r4
-    mov     r9, r5
     pop     {r4, r5, r6, r7, pc}
 .Lm0_v1_ret:
     bx      lr

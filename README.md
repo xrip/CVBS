@@ -84,10 +84,10 @@ One NTSC frame spans 262 lines (16.65 ms, 799,362 cycles at 48 MHz): 192 active 
 
 | Target | Configuration | Flash (`text + data`) | SRAM (`data + bss`) |
 | --- | --- | ---: | ---: |
-| `fw_ch32v003.elf` | NTSC, 32x24 1B text, ping-pong DMA, SRAM LUT | 5,512 B (33.6% of 16 KB) | 1,416 B (69.1% of 2 KB) |
-| `fw_py32f003.elf` | NTSC, 32x24 2B DOS text, ping-pong DMA, SRAM LUT | 4,748 B (14.5% of 32 KB) | 2,180 B (53.2% of 4 KB) |
-| `fw_vga_ch32v003.elf` | VGA 16-color, 20x25 DOS text, ping-pong DMA | 5,032 B (30.7% of 16 KB) | 1,516 B (74.0% of 2 KB) |
-| `fw_vga_py32f003.elf` | VGA 16-color, 20x25 DOS text, ping-pong DMA | 4,308 B (13.1% of 32 KB) | 1,512 B (36.9% of 4 KB) |
+| `fw_ch32v003.elf` | NTSC, 32x24 1B text, ping-pong DMA, SRAM LUT | 5,276 B (32.2% of 16 KB) | 1,416 B (69.1% of 2 KB) |
+| `fw_py32f003.elf` | NTSC, 32x24 2B DOS text, ping-pong DMA, SRAM LUT | 4,564 B (13.9% of 32 KB) | 2,180 B (53.2% of 4 KB) |
+| `fw_vga_ch32v003.elf` | VGA 16-color, 20x25 DOS text, ping-pong DMA | 4,984 B (30.4% of 16 KB) | 1,516 B (74.0% of 2 KB) |
+| `fw_vga_py32f003.elf` | VGA 16-color, 20x25 DOS text, ping-pong DMA | 4,268 B (13.0% of 32 KB) | 1,512 B (36.9% of 4 KB) |
 
 ## 16-Color VGA Module (`vga/`)
 
@@ -109,11 +109,11 @@ The VGA module outputs 640x480@60Hz timing (525 lines, 31.78 us per line) with s
 
 | Target | Kernel | C Cycles | ASM Cycles | Speedup | 2x-Row Budget (3051 cyc) | Est. Free CPU (48 MHz DMA) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Cortex-M0+ | `vga4bpp` (SWAR) | 1053 | 613 | 1.72x | 20.1% | ~80% - 85% (`scale_y=4/8`) |
+| Cortex-M0+ | `vga4bpp` (SWAR) | 1053 | 589 | 1.79x | 19.3% | ~80% - 85% (`scale_y=4/8`) |
 | Cortex-M0+ | `vgaTxt16` (20x25, 2x) | 1047 | 821 | 1.28x | 26.9% | ~64% - 70% |
-| Cortex-M0+ | `vga1bpp` (tinted) | 519 | 445 | 1.17x | 14.6% | ~75% - 85% |
+| Cortex-M0+ | `vga1bpp` (tinted) | 519 | 424 | 1.22x | 13.9% | ~76% - 85% |
 | RV32EC | `vga4bpp` (SWAR) | 963 | 565 | 1.70x | 18.5% | ~80% - 85% (`scale_y=4/8`) |
-| RV32EC | `vgaTxt16` (20x25, 2x) | 856 | 789 | 1.08x | 25.9% | ~65% - 71% |
+| RV32EC | `vgaTxt16` (20x25, 2x) | 856 | 780 | 1.10x | 25.6% | ~65% - 71% |
 | RV32EC | `vga1bpp` (tinted) | 498 | 427 | 1.17x | 14.0% | ~76% - 85% |
 
 ## Repository Structure

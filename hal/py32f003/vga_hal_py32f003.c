@@ -7,24 +7,9 @@
 
 static vga_video_t *g_vga_hal = 0;
 
-static void clock_init_48mhz(void) {
-    uint32_t hsi24_trim = *(volatile const uint32_t *)0x1FFF0F10u;
-    PY32_RCC->ICSCR = (PY32_RCC->ICSCR & ~0x0000FFFFu) | (hsi24_trim & 0x0000FFFFu);
-    while ((PY32_RCC->CR & (1u << 10)) == 0u) {
-    }
-    PY32_FLASH->ACR = 1u;
-    PY32_RCC->PLLCFGR = 0u;
-    PY32_RCC->CR |= (1u << 24);
-    while ((PY32_RCC->CR & (1u << 25)) == 0u) {
-    }
-    PY32_RCC->CFGR = (PY32_RCC->CFGR & ~0x7u) | 0x2u;
-    while (((PY32_RCC->CFGR >> 3) & 0x7u) != 0x2u) {
-    }
-}
-
 void vga_hal_py32f003_init(vga_video_t *video) {
     g_vga_hal = video;
-    clock_init_48mhz();
+    py32_clock_init(VGA_SYSCLK_HZ);
 
     /* Enable GPIOA, GPIOB, DMA1, TIM3, SYSCFG, and TIM1 clocks. */
     PY32_RCC->IOPENR  |= (1u << 0) | (1u << 1);

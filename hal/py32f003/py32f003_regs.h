@@ -91,4 +91,23 @@ typedef struct {
 /* SYSCFG_CFGR3 DMA1 Channel 1 map value for TIM1_UP. */
 #define PY32_DMA1_CH1_TIM1_UP 0x10u
 
+static inline void py32_clock_init(uint32_t sysclk_hz) {
+    /* Load 24 MHz factory HSI trim from system memory (0x1FFF0F10). */
+    uint32_t hsi24_trim = *(volatile const uint32_t *)0x1FFF0F10u;
+    PY32_RCC->ICSCR = (PY32_RCC->ICSCR & ~0x0000FFFFu) | (hsi24_trim & 0x0000FFFFu);
+    while ((PY32_RCC->CR & (1u << 10)) == 0u) {
+    }
+    if (sysclk_hz > 24000000u) {
+        /* Set 1 Flash wait state and enable PLL (24 MHz HSI x 2 = 48 MHz). */
+        PY32_FLASH->ACR = 1u;
+        PY32_RCC->PLLCFGR = 0u;
+        PY32_RCC->CR |= (1u << 24);
+        while ((PY32_RCC->CR & (1u << 25)) == 0u) {
+        }
+        PY32_RCC->CFGR = (PY32_RCC->CFGR & ~0x7u) | 0x2u;
+        while (((PY32_RCC->CFGR >> 3) & 0x7u) != 0x2u) {
+        }
+    }
+}
+
 #endif /* PY32F003_REGS_H */

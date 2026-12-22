@@ -1,6 +1,7 @@
 #include "vga_video.h"
 #include "vga_console.h"
 #include "vga_hal_py32f003.h"
+#include "py32f003_regs.h"
 
 static vga_video_t g_vga;
 static uint8_t g_text_buf[20 * 25 * 2] __attribute__((aligned(4)));
@@ -57,6 +58,8 @@ int main(void) {
 }
 
 void Reset_Handler(void) {
+    PY32_SCB_VTOR = 0x08000000u;
+
     uint32_t *src = &_sidata;
     for (uint32_t *dst = &_sdata; dst < &_edata; ++dst, ++src) {
         *dst = *src;

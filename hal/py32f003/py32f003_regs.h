@@ -77,7 +77,7 @@ typedef struct {
 } py32_dma_t;
 
 #define PY32_TIM3          ((py32_tim_t *)0x40000400u)
-#define PY32_SYSCFG_CFGR3  (*(volatile uint32_t *)0x40010018u)
+#define PY32_SYSCFG_CFGR3  (*(volatile uint32_t *)0x4001001Cu)
 #define PY32_TIM1          ((py32_tim_t *)0x40012C00u)
 #define PY32_DMA1          ((py32_dma_t *)0x40020000u)
 #define PY32_RCC           ((py32_rcc_t *)0x40021000u)
@@ -86,15 +86,17 @@ typedef struct {
 #define PY32_GPIOB         ((py32_gpio_t *)0x50000400u)
 
 #define PY32_NVIC_ISER     (*(volatile uint32_t *)0xE000E100u)
+#define PY32_NVIC_IPR4     (*(volatile uint32_t *)0xE000E410u)
+#define PY32_SCB_VTOR      (*(volatile uint32_t *)0xE000ED08u)
 #define PY32_TIM3_IRQ_BIT  (1u << 16)
 
 /* SYSCFG_CFGR3 DMA1 Channel 1 map value for TIM1_UP. */
 #define PY32_DMA1_CH1_TIM1_UP 0x10u
 
 static inline void py32_clock_init(uint32_t sysclk_hz) {
-    /* Load 24 MHz factory HSI trim from system memory (0x1FFF0F10). */
+    /* Select 24 MHz HSI (HSI_FS = 4) and load 13-bit factory trim from 0x1FFF0F10. */
     uint32_t hsi24_trim = *(volatile const uint32_t *)0x1FFF0F10u;
-    PY32_RCC->ICSCR = (PY32_RCC->ICSCR & ~0x0000FFFFu) | (hsi24_trim & 0x0000FFFFu);
+    PY32_RCC->ICSCR = (PY32_RCC->ICSCR & ~0x0000FFFFu) | (0x4u << 13) | (hsi24_trim & 0x1FFFu);
     while ((PY32_RCC->CR & (1u << 10)) == 0u) {
     }
     if (sysclk_hz > 24000000u) {

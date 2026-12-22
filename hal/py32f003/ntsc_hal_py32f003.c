@@ -23,19 +23,22 @@ void ntsc_hal_py32f003_init(ntsc_video_t *video) {
     PY32_RCC->APBENR1 |= (1u << 1);     /* TIM3EN */
     PY32_RCC->APBENR2 |= (1u << 0) | (1u << 11); /* SYSCFGEN | TIM1EN */
 
-    /* Configure PA8 as AF2 (TIM1_CH1), push-pull, very high speed. */
-    PY32_GPIOA->MODER   = (PY32_GPIOA->MODER   & ~(3u << 16)) | (2u << 16);
-    PY32_GPIOA->OSPEEDR = (PY32_GPIOA->OSPEEDR & ~(3u << 16)) | (3u << 16);
-    PY32_GPIOA->AFRH    = (PY32_GPIOA->AFRH    & ~(0xFu << 0)) | (2u << 0);
+    /* Configure PA1 as AF13 (TIM1_CH4), push-pull, very high speed (PA8 is unbonded on TSSOP20). */
+    PY32_GPIOA->MODER   = (PY32_GPIOA->MODER   & ~(3u << 2))   | (2u << 2);
+    PY32_GPIOA->OTYPER &= ~(1u << 1);
+    PY32_GPIOA->PUPDR  &= ~(3u << 2);
+    PY32_GPIOA->OSPEEDR = (PY32_GPIOA->OSPEEDR & ~(3u << 2))   | (3u << 2);
+    PY32_GPIOA->AFRL    = (PY32_GPIOA->AFRL    & ~(0xFu << 4)) | (13u << 4);
 
-    /* Configure TIM1: 12 MHz PWM carrier (ARR=3), RCR=1 -> 6 MHz pixel DMA rate. */
+    /* Configure TIM1 CH4: 6 MHz pixel DMA rate (RCR=1 @ 48 MHz, RCR=0 @ 24 MHz). */
     PY32_TIM1->CR1 = 0u;
+    PY32_TIM1->DIER = 0u;
     PY32_TIM1->PSC = 0u;
     PY32_TIM1->ARR = NTSC_PWM_ARR;
-    PY32_TIM1->RCR = NTSC_PWM_RCR;
-    PY32_TIM1->CCR1 = NTSC_DUTY_BLACK;
-    PY32_TIM1->CCMR1 = (6u << 4) | (1u << 3); /* PWM Mode 1 + preload */
-    PY32_TIM1->CCER = 1u;               /* CC1E */
+    PY32_TIM1->RCR = (NTSC_SYSCLK_HZ > 24000000u) ? NTSC_PWM_RCR : 0u;
+    PY32_TIM1->CCR4 = NTSC_DUTY_BLACK;
+    PY32_TIM1->CCMR2 = (6u << 12) | (1u << 11); /* OC4M = PWM Mode 1, OC4PE = 1 */
+    PY32_TIM1->CCER = (1u << 12);       /* CC4E */
     PY32_TIM1->BDTR = (1u << 15);       /* MOE */
     PY32_TIM1->EGR = 1u;                /* UG */
 
@@ -44,10 +47,10 @@ void ntsc_hal_py32f003_init(ntsc_video_t *video) {
     PY32_SYSCFG_CFGR3 = (PY32_SYSCFG_CFGR3 & ~0x1Fu) | PY32_DMA1_CH1_TIM1_UP;
     py32_dma_ch_t *ch1 = &PY32_DMA1->CH[0];
     ch1->CCR = 0u;
-    ch1->CPAR = (uint32_t)&PY32_TIM1->CCR1;
+    PY32_DMA1->IFCR = 0x0Fu;
+    ch1->CPAR = (uint32_t)&PY32_TIM1->CCR4;
     /* DIR=1 (M->P), MINC=1, PSIZE=16-bit (01), MSIZE=8-bit (00), PL=VeryHigh (11). */
     ch1->CCR = (1u << 4) | (1u << 7) | (1u << 8) | (3u << 12);
-    PY32_TIM1->DIER = (1u << 8);        /* UDE */
 #endif
 
     /* Configure TIM3 as horizontal line timer. */
@@ -61,10 +64,14 @@ void ntsc_hal_py32f003_init(ntsc_video_t *video) {
     /* Enable Update (line start) and CC1 (sync end); CC2 enables on active lines only. */
     PY32_TIM3->DIER = (1u << 0) | (1u << 1);
 
+    /* Keep TIM3 (IRQ 16) at highest NVIC priority (0) for jitter-free sync. */
+    PY32_NVIC_IPR4 &= ~0x000000FFu;
     PY32_NVIC_ISER = PY32_TIM3_IRQ_BIT;
 }
 
 void ntsc_hal_py32f003_start(void) {
+    PY32_TIM1->CNT = 0u;
+    PY32_TIM3->CNT = 0u;
     PY32_TIM1->CR1 = (1u << 7) | 1u;
     PY32_TIM3->CR1 |= 1u;
 }
@@ -72,9 +79,10 @@ void ntsc_hal_py32f003_start(void) {
 void ntsc_hal_py32f003_stop(void) {
     PY32_TIM3->CR1 &= ~1u;
 #if NTSC_HAL_USE_DMA
+    PY32_TIM1->DIER = 0u;
     PY32_DMA1->CH[0].CCR &= ~1u;
 #endif
-    PY32_TIM1->CCR1 = NTSC_DUTY_BLACK;
+    PY32_TIM1->CCR4 = NTSC_DUTY_BLACK;
 }
 
 void ntsc_hal_py32f003_tim3_isr(void) {
@@ -82,11 +90,12 @@ void ntsc_hal_py32f003_tim3_isr(void) {
     PY32_TIM3->SR = ~sr;
 
     if (sr & (1u << 0)) {
-        /* Line start: drop output to 0.0 V sync level. */
-        PY32_TIM1->CCR1 = NTSC_DUTY_SYNC;
+        /* Line start: drop output to 0.0 V sync level and gate off TIM1 DMA requests. */
 #if NTSC_HAL_USE_DMA
+        PY32_TIM1->DIER = 0u;
         PY32_DMA1->CH[0].CCR &= ~1u;
 #endif
+        PY32_TIM1->CCR4 = NTSC_DUTY_SYNC;
         g_current_kind = ntsc_begin_line(g_hal_video, &g_pending_dma_buf);
         PY32_TIM3->CCR1 = (g_current_kind == NTSC_LINE_VSYNC) ? VSYNC_LONG_TICKS : HSYNC_TICKS;
         /* Keep CC2 IRQ off during VSYNC and blanking lines to save 70 IRQs/frame. */
@@ -100,7 +109,7 @@ void ntsc_hal_py32f003_tim3_isr(void) {
 
     if (sr & (1u << 1)) {
         /* End of HSYNC/VSYNC pulse: return to 0.25 V black level. */
-        PY32_TIM1->CCR1 = NTSC_DUTY_BLACK;
+        PY32_TIM1->CCR4 = NTSC_DUTY_BLACK;
         if (g_current_kind != NTSC_LINE_ACTIVE) {
             ntsc_finish_line(g_hal_video);
         }
@@ -112,12 +121,14 @@ void ntsc_hal_py32f003_tim3_isr(void) {
 #if NTSC_HAL_USE_DMA
             py32_dma_ch_t *ch1 = &PY32_DMA1->CH[0];
             ch1->CCR &= ~1u;
+            PY32_DMA1->IFCR = 0x0Fu;
             ch1->CMAR = (uint32_t)g_pending_dma_buf;
             ch1->CNDTR = NTSC_LINE_BUF_SIZE;
             ch1->CCR |= 1u;
+            PY32_TIM1->DIER = (1u << 8); /* UDE */
 #else
             ntsc_pwm_feed_m0(g_pending_dma_buf,
-                             (volatile uint16_t *)&PY32_TIM1->CCR1,
+                             (volatile uint16_t *)&PY32_TIM1->CCR4,
                              NTSC_LINE_BUF_SIZE);
 #endif
         }

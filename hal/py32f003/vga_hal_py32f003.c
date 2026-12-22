@@ -44,6 +44,7 @@ void vga_hal_py32f003_init(vga_video_t *video) {
     PY32_SYSCFG_CFGR3 = (PY32_SYSCFG_CFGR3 & ~0x1Fu) | PY32_DMA1_CH1_TIM1_UP;
     py32_dma_ch_t *ch1 = &PY32_DMA1->CH[0];
     ch1->CCR = 0u;
+    PY32_DMA1->IFCR = 0x0Fu;
     ch1->CPAR = (uint32_t)&PY32_GPIOA->ODR;
     ch1->CCR = (1u << 4) | (1u << 7) | (1u << 8) | (3u << 12);
 
@@ -60,10 +61,13 @@ void vga_hal_py32f003_init(vga_video_t *video) {
     /* One interrupt per VGA line at active video start (CC2). */
     PY32_TIM3->DIER = (1u << 2);
 
+    PY32_NVIC_IPR4 &= ~0x000000FFu;
     PY32_NVIC_ISER = PY32_TIM3_IRQ_BIT;
 }
 
 void vga_hal_py32f003_start(void) {
+    PY32_TIM1->CNT = 0u;
+    PY32_TIM3->CNT = 0u;
     PY32_TIM1->CR1 = (1u << 7) | 1u;
     PY32_TIM3->CR1 |= 1u;
 }
@@ -83,6 +87,7 @@ void vga_hal_py32f003_tim3_isr(void) {
     if (kind == VGA_LINE_ACTIVE && dma_buf != 0) {
         py32_dma_ch_t *ch1 = &PY32_DMA1->CH[0];
         ch1->CCR &= ~1u;
+        PY32_DMA1->IFCR = 0x0Fu;
         ch1->CMAR = (uint32_t)dma_buf;
         ch1->CNDTR = VGA_LINE_BUF_SIZE;
         ch1->CCR |= 1u;

@@ -3,7 +3,7 @@
 A low-resource video driver for 10-cent microcontrollers such as CH32V003 (RV32EC) and PY32F003 (ARM Cortex-M0+).
 
 The repository provides two video outputs:
-- **1-pin PWM monochrome NTSC 240p / PAL-50** (`core/`): uses one timer pin (`TIM1_CH1`) through one resistor and one capacitor.
+- **1-pin PWM monochrome NTSC 240p / PAL-50** (`core/`): uses one `TIM1` PWM pin through one resistor and one capacitor.
 - **16-color RGBI VGA 640x480@60Hz** (`vga/`): uses separate hardware `HSYNC`, `VSYNC`, and 4 color pins driven by `TIM1_UP` DMA into `GPIO->ODR`.
 
 Both backends include a portable C baseline, hand-tuned RV32EC and Cortex-M0+ assembly kernels, direct-register MCU HALs, and a QEMU verification harness.
@@ -23,10 +23,10 @@ Both backends include a portable C baseline, hand-tuned RV32EC and Cortex-M0+ as
 
 ## Hardware Circuit
 
-Connect one `TIM1_CH1` output pin to a 75 Ohm composite video input through a simple RC filter:
+Connect one `TIM1` PWM output pin to a 75 Ohm composite video input through a simple RC filter:
 
 ```text
-MCU TIM1_CH1 ----[ 170 Ohm ]----+----> CVBS Video Out (75 Ohm load)
+MCU TIM1 PWM ----[ 170 Ohm ]----+----> CVBS Video Out (75 Ohm load)
                                 |
                            [ 330-470 pF ]
                                 |
@@ -36,11 +36,11 @@ GND ----------------------------+----> Video GND
 | MCU | Core | Default Clock | Output Pin | Timer and DMA |
 | --- | --- | --- | --- | --- |
 | CH32V003 | RV32EC (16 regs, no `M`) | 48 MHz (HSI + PLL) | `PD2` (`TIM1_CH1`) | `TIM1` + `DMA1_CH5`, `TIM2` line IRQ |
-| PY32F003 | ARM Cortex-M0+ | 48 MHz (HSI + PLL) or 24 MHz | `PA8` (`TIM1_CH1`, AF2) | `TIM1` + `DMA1_CH1`, `TIM3` line IRQ |
+| PY32F003 | ARM Cortex-M0+ | 48 MHz (HSI + PLL) or 24 MHz | `PA1` (`TIM1_CH4`, AF13) | `TIM1` + `DMA1_CH1`, `TIM3` line IRQ |
 
 At 48 MHz, `TIM1` runs at `ARR = 3` (12 MHz PWM carrier) and `RCR = 1` (8 cycles per pixel, 6 MHz pixel clock). One 256-pixel active line takes 42.7 us.
 
-| `TIM1->CCR1` | Duty Cycle | Filtered Level (3.3 V VDD) | Signal Role |
+| `TIM1->CCRx` | Duty Cycle | Filtered Level (3.3 V VDD) | Signal Role |
 | --- | --- | --- | --- |
 | `0` | 0% | 0.00 V | HSYNC and VSYNC |
 | `1` | 25% | 0.25 V | Black and blanking |

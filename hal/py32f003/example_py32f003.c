@@ -1,6 +1,7 @@
 #include "ntsc_video.h"
 #include "ntsc_console.h"
 #include "ntsc_hal_py32f003.h"
+#include "py32f003_regs.h"
 
 /* Fits easily inside PY32F003 4 KB SRAM (even with 2-byte DOS text: 1536 B). */
 static ntsc_video_t g_video;
@@ -59,6 +60,9 @@ int main(void) {
 }
 
 void Reset_Handler(void) {
+    /* Point VTOR at Main Flash so IRQs work after ROM bootloader GO command. */
+    PY32_SCB_VTOR = 0x08000000u;
+
     /* Copy .data (including SRAM nibble LUT) from Flash to SRAM. */
     uint32_t *src = &_sidata;
     for (uint32_t *dst = &_sdata; dst < &_edata; ++dst, ++src) {

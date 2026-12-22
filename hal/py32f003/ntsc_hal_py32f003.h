@@ -13,7 +13,7 @@
 #define NTSC_SYSCLK_HZ 48000000u
 #endif
 
-/* Configure clock, PA8 (TIM1_CH1) PWM, DMA1 Ch1, and TIM3 line IRQ. */
+/* Configure clock, PA1 (TIM1_CH4 AF13) PWM, DMA1 Ch1, and TIM3 line IRQ. */
 void ntsc_hal_py32f003_init(ntsc_video_t *video);
 void ntsc_hal_py32f003_start(void);
 void ntsc_hal_py32f003_stop(void);

@@ -38,6 +38,7 @@ def build_target(name, toolchain_file, use_asm=False):
         "cmake", "-S", str(ROOT), "-B", str(bdir), "-G", "Ninja",
         f"-DCMAKE_TOOLCHAIN_FILE={ROOT / 'cmake' / toolchain_file}",
         f"-DNTSC_USE_ASM={'ON' if use_asm else 'OFF'}",
+        f"-DVGA_USE_ASM={'ON' if use_asm else 'OFF'}",
     ])
     run_cmd(["cmake", "--build", str(bdir)])
     return bdir
@@ -89,11 +90,19 @@ def save_frames(arch_tag, output_text):
         "3": 170,  # Light gray (0.75 V)
         "4": 255,  # White (1.00 V)
     }
+    # Classic 4-bit RGBI palette (bit0=B, bit1=G, bit2=R, bit3=Intensity).
+    rgbi_palette = {
+        "0": (0, 0, 0),       "1": (0, 0, 170),     "2": (0, 170, 0),     "3": (0, 170, 170),
+        "4": (170, 0, 0),     "5": (170, 0, 170),   "6": (170, 170, 0),   "7": (170, 170, 170),
+        "8": (85, 85, 85),    "9": (85, 85, 255),   "A": (85, 255, 85),   "B": (85, 255, 255),
+        "C": (255, 85, 85),   "D": (255, 85, 255),  "E": (255, 255, 85),  "F": (255, 255, 255),
+    }
     saved = []
     lines = output_text.splitlines()
     i = 0
     while i < len(lines):
-        if lines[i].startswith("FRAME_BEGIN "):
+        if lines[i].startswith("FRAME_BEGIN ") or lines[i].startswith("FRAME_RGBI_BEGIN "):
+            is_rgbi = lines[i].startswith("FRAME_RGBI_BEGIN ")
             parts = lines[i].split()
             tag, w, h = parts[1], int(parts[2]), int(parts[3])
             i += 1
@@ -108,8 +117,11 @@ def save_frames(arch_tag, output_text):
                 buf = bytearray()
                 for r in rows:
                     for ch in r:
-                        v = duty_to_luma.get(ch, 0)
-                        buf.extend((v, v, v))
+                        if is_rgbi:
+                            buf.extend(rgbi_palette.get(ch, (0, 0, 0)))
+                        else:
+                            v = duty_to_luma.get(ch, 0)
+                            buf.extend((v, v, v))
                 with open(ppm_path, "wb") as f:
                     f.write(f"P6\n{w} {h}\n255\n".encode("ascii"))
                     f.write(buf)
@@ -228,6 +240,12 @@ def analyze_trace(arch, trace_path, funcs, insns):
         "sim_bench_1bpp_asm": ("1bpp (ASM)", "ntsc_expand_1bpp_asm"),
         "sim_bench_text1b_asm": ("text1b (ASM)", "ntsc_render_text1b_asm"),
         "sim_bench_text2b_asm": ("text2b (ASM)", "ntsc_render_text2b_asm"),
+        "sim_bench_vga_4bpp_c": ("vga4bpp (C)", "vga_expand_4bpp_c"),
+        "sim_bench_vga_text16_c": ("vgaTxt16 (C)", "vga_render_text16_c"),
+        "sim_bench_vga_1bpp_c": ("vga1bpp (C)", "vga_expand_1bpp_c"),
+        "sim_bench_vga_4bpp_asm": ("vga4bpp (ASM)", "vga_expand_4bpp_asm"),
+        "sim_bench_vga_text16_asm": ("vgaTxt16 (ASM)", "vga_render_text16_asm"),
+        "sim_bench_vga_1bpp_asm": ("vga1bpp (ASM)", "vga_expand_1bpp_asm"),
     }
 
     start_to_bench = {}
@@ -271,44 +289,54 @@ def analyze_trace(arch, trace_path, funcs, insns):
     return results
 
 
-def print_report(title, results, size_out):
-    print(f"\n=== {title} (256 px / 32 cols scanline) ===")
-    print(f"{'Kernel':<14} {'Insns':>7} {'Cycles':>7} {'48MHz %':>8} {'24MHz %':>8} {'HBLANK?':>8}")
-    print("-" * 58)
-    for label, stats in results.items():
-        cyc = stats["cycles"]
-        pct48 = 100.0 * cyc / CYCLES_LINE_48MHZ
-        pct24 = 100.0 * cyc / CYCLES_LINE_24MHZ
-        hblank = "YES" if cyc <= CYCLES_HBLANK_48MHZ else "no"
-        print(f"{label:<14} {stats['insns']:>7} {cyc:>7} {pct48:>7.1f}% {pct24:>7.1f}% {hblank:>8}")
+def print_report(title, results, size_out, is_vga=False):
+    if is_vga:
+        # 2x vertically repeated VGA row = 63.556 us (3051 cyc @ 48 MHz, 1525 @ 24 MHz).
+        print(f"\n=== {title} (160 px / 20 cols 16-color VGA scanline) ===")
+        print(f"{'Kernel':<14} {'Insns':>7} {'Cycles':>7} {'1-line%':>8} {'2x-row%':>8}")
+        print("-" * 50)
+        for label, stats in results.items():
+            cyc = stats["cycles"]
+            pct1 = 100.0 * cyc / 1525.0
+            pct2 = 100.0 * cyc / 3051.0
+            print(f"{label:<14} {stats['insns']:>7} {cyc:>7} {pct1:>7.1f}% {pct2:>7.1f}%")
+    else:
+        print(f"\n=== {title} (256 px / 32 cols scanline) ===")
+        print(f"{'Kernel':<14} {'Insns':>7} {'Cycles':>7} {'48MHz %':>8} {'24MHz %':>8} {'HBLANK?':>8}")
+        print("-" * 58)
+        for label, stats in results.items():
+            cyc = stats["cycles"]
+            pct48 = 100.0 * cyc / CYCLES_LINE_48MHZ
+            pct24 = 100.0 * cyc / CYCLES_LINE_24MHZ
+            hblank = "YES" if cyc <= CYCLES_HBLANK_48MHZ else "no"
+            print(f"{label:<14} {stats['insns']:>7} {cyc:>7} {pct48:>7.1f}% {pct24:>7.1f}% {hblank:>8}")
     print("\nSection sizes:")
     print(size_out.strip())
 
 
 def run_suite(arch, build_name, toolchain, elf_name, bench_elf_name, objdump_exe, size_exe,
-              qemu_cmd_fn, use_asm=False):
-    bdir = build_target(build_name, toolchain, use_asm=use_asm)
+              qemu_cmd_fn, use_asm=False, is_vga=False, do_build=True):
+    bdir = build_target(build_name, toolchain, use_asm=use_asm) if do_build else (BUILD / build_name)
     elf = bdir / elf_name
     bench_elf = bdir / bench_elf_name
-    trace_log = bdir / "qemu_trace.log"
-    out_file = bdir / "sim_out.txt"
-    bench_out = bdir / "sim_bench_out.txt"
+    suffix = "vga" if is_vga else "ntsc"
+    trace_log = bdir / f"qemu_trace_{suffix}.log"
+    out_file = bdir / f"sim_out_{suffix}.txt"
+    bench_out = bdir / f"sim_bench_out_{suffix}.txt"
     if trace_log.exists():
         trace_log.unlink()
 
-    # Pass 1 (no trace): run full functional suite and dump 4 PPM frames quickly.
     out, err, saw_done = run_qemu(qemu_cmd_fn(elf, None, out_file), out_file)
     if "SIM_PASS" not in out or not saw_done:
-        print(f"[{build_name}] FUNCTIONAL SIMULATION FAILED", file=sys.stderr)
+        print(f"[{build_name}/{suffix}] FUNCTIONAL SIMULATION FAILED", file=sys.stderr)
         print(out[:2000], file=sys.stderr)
         print(err[:2000], file=sys.stderr)
         sys.exit(1)
     frames = save_frames(build_name, out)
 
-    # Pass 2 (traced, no frame UART dump): measure exact instructions and cycles.
     b_out, b_err, b_done = run_qemu(qemu_cmd_fn(bench_elf, trace_log, bench_out), bench_out)
     if "SIM_PASS" not in b_out or not b_done:
-        print(f"[{build_name}] BENCHMARK SIMULATION FAILED", file=sys.stderr)
+        print(f"[{build_name}/{suffix}] BENCHMARK SIMULATION FAILED", file=sys.stderr)
         print(b_out[:2000], file=sys.stderr)
         print(b_err[:2000], file=sys.stderr)
         sys.exit(1)
@@ -316,47 +344,44 @@ def run_suite(arch, build_name, toolchain, elf_name, bench_elf_name, objdump_exe
     funcs, insns = parse_objdump(objdump_exe, bench_elf)
     results = analyze_trace(arch, trace_log, funcs, insns)
     size_res = run_cmd([size_exe, str(elf)])
-    print_report(build_name, results, size_res.stdout)
+    print_report(f"{build_name} [{suffix}]", results, size_res.stdout, is_vga=is_vga)
     print(f"Saved {len(frames)} PPM frames to {FRAMES_DIR}")
     return results
 
 
 def main():
     use_asm = "--asm" in sys.argv
-    run_suite(
-        arch="arm",
-        build_name="arm-m0",
-        toolchain="arm-cortex-m0.cmake",
-        elf_name="sim_m0.elf",
-        bench_elf_name="sim_bench_m0.elf",
-        objdump_exe="arm-none-eabi-objdump",
-        size_exe="arm-none-eabi-size",
-        qemu_cmd_fn=lambda elf, trace, out_f: [
-            QEMU_ARM, "-M", "microbit",
-            "-accel", "tcg,one-insn-per-tb=on",
-            "-display", "none", "-monitor", "none",
-            "-serial", f"file:{out_f}",
-            "-kernel", str(elf),
-        ] + (["-d", "nochain,exec", "-D", str(trace)] if trace is not None else []),
-        use_asm=use_asm,
-    )
-    run_suite(
-        arch="rv32",
-        build_name="rv32ec",
-        toolchain="riscv-rv32ec.cmake",
-        elf_name="sim_rv32ec.elf",
-        bench_elf_name="sim_bench_rv32ec.elf",
-        objdump_exe="riscv-none-elf-objdump",
-        size_exe="riscv-none-elf-size",
-        qemu_cmd_fn=lambda elf, trace, out_f: [
-            QEMU_RV32, "-M", "sifive_e",
-            "-accel", "tcg,one-insn-per-tb=on",
-            "-display", "none", "-monitor", "none",
-            "-serial", f"file:{out_f}",
-            "-kernel", str(elf),
-        ] + (["-d", "nochain,exec", "-D", str(trace)] if trace is not None else []),
-        use_asm=use_asm,
-    )
+    only_vga = "--vga-only" in sys.argv
+    only_ntsc = "--ntsc-only" in sys.argv
+
+    arm_qemu = lambda elf, trace, out_f: [
+        QEMU_ARM, "-M", "microbit",
+        "-accel", "tcg,one-insn-per-tb=on",
+        "-display", "none", "-monitor", "none",
+        "-serial", f"file:{out_f}",
+        "-kernel", str(elf),
+    ] + (["-d", "nochain,exec", "-D", str(trace)] if trace is not None else [])
+
+    rv_qemu = lambda elf, trace, out_f: [
+        QEMU_RV32, "-M", "sifive_e",
+        "-accel", "tcg,one-insn-per-tb=on",
+        "-display", "none", "-monitor", "none",
+        "-serial", f"file:{out_f}",
+        "-kernel", str(elf),
+    ] + (["-d", "nochain,exec", "-D", str(trace)] if trace is not None else [])
+
+    if not only_vga:
+        run_suite("arm", "arm-m0", "arm-cortex-m0.cmake", "sim_m0.elf", "sim_bench_m0.elf",
+                  "arm-none-eabi-objdump", "arm-none-eabi-size", arm_qemu, use_asm=use_asm)
+        run_suite("rv32", "rv32ec", "riscv-rv32ec.cmake", "sim_rv32ec.elf", "sim_bench_rv32ec.elf",
+                  "riscv-none-elf-objdump", "riscv-none-elf-size", rv_qemu, use_asm=use_asm)
+    if not only_ntsc:
+        run_suite("arm", "arm-m0", "arm-cortex-m0.cmake", "sim_vga_m0.elf", "sim_vga_bench_m0.elf",
+                  "arm-none-eabi-objdump", "arm-none-eabi-size", arm_qemu,
+                  use_asm=use_asm, is_vga=True, do_build=only_vga)
+        run_suite("rv32", "rv32ec", "riscv-rv32ec.cmake", "sim_vga_rv32ec.elf", "sim_vga_bench_rv32ec.elf",
+                  "riscv-none-elf-objdump", "riscv-none-elf-size", rv_qemu,
+                  use_asm=use_asm, is_vga=True, do_build=only_vga)
 
 
 if __name__ == "__main__":

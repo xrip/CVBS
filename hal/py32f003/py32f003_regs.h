@@ -83,6 +83,7 @@ typedef struct {
 #define PY32_RCC           ((py32_rcc_t *)0x40021000u)
 #define PY32_FLASH         ((py32_flash_t *)0x40022000u)
 #define PY32_GPIOA         ((py32_gpio_t *)0x50000000u)
+#define PY32_GPIOB         ((py32_gpio_t *)0x50000400u)
 
 #define PY32_NVIC_ISER     (*(volatile uint32_t *)0xE000E100u)
 #define PY32_TIM3_IRQ_BIT  (1u << 16)

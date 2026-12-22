@@ -65,6 +65,7 @@ typedef struct {
 } ch32_dma_t;
 
 #define CH32_TIM2   ((ch32_tim_t *)0x40000000u)
+#define CH32_GPIOC  ((ch32_gpio_t *)0x40011000u)
 #define CH32_GPIOD  ((ch32_gpio_t *)0x40011400u)
 #define CH32_TIM1   ((ch32_tim_t *)0x40012C00u)
 #define CH32_DMA1   ((ch32_dma_t *)0x40020000u)
@@ -78,6 +79,7 @@ typedef struct {
 /* RCC clock enable bits. */
 #define CH32_RCC_AHB_DMA1   (1u << 0)
 #define CH32_RCC_APB2_AFIO  (1u << 0)
+#define CH32_RCC_APB2_GPIOC (1u << 4)
 #define CH32_RCC_APB2_GPIOD (1u << 5)
 #define CH32_RCC_APB2_TIM1  (1u << 11)
 #define CH32_RCC_APB1_TIM2  (1u << 0)

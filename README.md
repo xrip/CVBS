@@ -1,8 +1,12 @@
-# CVBS 1-Pin PWM Video Driver
+# CVBS 1-Pin PWM and 16-Color VGA Video Driver
 
-A monochrome NTSC 240p and PAL-50 video driver for low-cost microcontrollers such as CH32V003 (RV32EC) and PY32F003 (ARM Cortex-M0+).
+A low-resource video driver for 10-cent microcontrollers such as CH32V003 (RV32EC) and PY32F003 (ARM Cortex-M0+).
 
-The driver outputs composite video from one timer pin (`TIM1_CH1`) through one series resistor and one capacitor. It includes a portable C baseline, hand-tuned RV32EC and Cortex-M0+ assembly kernels, bare-metal MCU HAL files, and a QEMU verification harness.
+The repository provides two video outputs:
+- **1-pin PWM monochrome NTSC 240p / PAL-50** (`core/`): uses one timer pin (`TIM1_CH1`) through one resistor and one capacitor.
+- **16-color RGBI VGA 640x480@60Hz** (`vga/`): uses separate hardware `HSYNC`, `VSYNC`, and 4 color pins driven by `TIM1_UP` DMA into `GPIO->ODR`.
+
+Both backends include a portable C baseline, hand-tuned RV32EC and Cortex-M0+ assembly kernels, direct-register MCU HALs, and a QEMU verification harness.
 
 ## Features
 
@@ -82,15 +86,45 @@ One NTSC frame spans 262 lines (16.65 ms, 799,362 cycles at 48 MHz): 192 active 
 | --- | --- | ---: | ---: |
 | `fw_ch32v003.elf` | NTSC, 32x24 1B text, ping-pong DMA, SRAM LUT | 5,512 B (33.6% of 16 KB) | 1,416 B (69.1% of 2 KB) |
 | `fw_py32f003.elf` | NTSC, 32x24 2B DOS text, ping-pong DMA, SRAM LUT | 4,748 B (14.5% of 32 KB) | 2,180 B (53.2% of 4 KB) |
+| `fw_vga_ch32v003.elf` | VGA 16-color, 20x25 DOS text, ping-pong DMA | 5,032 B (30.7% of 16 KB) | 1,516 B (74.0% of 2 KB) |
+| `fw_vga_py32f003.elf` | VGA 16-color, 20x25 DOS text, ping-pong DMA | 4,308 B (13.1% of 32 KB) | 1,512 B (36.9% of 4 KB) |
+
+## 16-Color VGA Module (`vga/`)
+
+The VGA module outputs 640x480@60Hz timing (525 lines, 31.78 us per line) with separate negative-polarity `HSYNC` and `VSYNC` signals and 4-bit MS-DOS RGBI colors (`bit0=B`, `bit1=G`, `bit2=R`, `bit3=Intensity`).
+
+- Hardware PWM generates `HSYNC` with zero CPU jitter, leaving only **1 IRQ per VGA line** (`CC2` at active video start).
+- `TIM1_UP` triggers DMA at 8 MHz (6 cycles/pixel at 48 MHz) to stream 160 pixels + 1 trailing black byte directly into `GPIO->ODR`.
+- Supports four modes: framebufferless 16-color callback, 20x25 16-color MS-DOS text (`char` + `bg<<4|fg`, O(1) ring scroll), 4bpp framebuffer (2 pixels/byte), and 1bpp tinted framebuffer.
+- Repeated vertical rows (`scale_y >= 2`) reuse the active line buffer without re-rendering.
+
+### VGA Pin Mapping (20-Pin Packages)
+
+| MCU | RGBI Pins (`B, G, R, I`) | `HSYNC` (Hardware PWM) | `VSYNC` (GPIO) | DMA Channel |
+| --- | --- | --- | --- | --- |
+| CH32V003F4P6 | `PC0..PC3` (`GPIOC->OUTDR`) | `PD4` (`TIM2_CH1`) | `PD3` | `DMA1_CH5` (`TIM1_UP`) |
+| PY32F003F6P6 | `PA0..PA3` (`GPIOA->ODR`) | `PA6` (`TIM3_CH1`, AF1) | `PB0` | `DMA1_CH1` (`TIM1_UP`) |
+
+### VGA Benchmarks (160 px / 20 cols, 48 MHz)
+
+| Target | Kernel | C Cycles | ASM Cycles | Speedup | 2x-Row Budget (3051 cyc) | Est. Free CPU (48 MHz DMA) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Cortex-M0+ | `vga4bpp` (SWAR) | 1053 | 613 | 1.72x | 20.1% | ~80% - 85% (`scale_y=4/8`) |
+| Cortex-M0+ | `vgaTxt16` (20x25, 2x) | 1047 | 821 | 1.28x | 26.9% | ~64% - 70% |
+| Cortex-M0+ | `vga1bpp` (tinted) | 519 | 445 | 1.17x | 14.6% | ~75% - 85% |
+| RV32EC | `vga4bpp` (SWAR) | 963 | 565 | 1.70x | 18.5% | ~80% - 85% (`scale_y=4/8`) |
+| RV32EC | `vgaTxt16` (20x25, 2x) | 856 | 789 | 1.08x | 25.9% | ~65% - 71% |
+| RV32EC | `vga1bpp` (tinted) | 498 | 427 | 1.17x | 14.0% | ~76% - 85% |
 
 ## Repository Structure
 
 ```text
-core/                 Portable C video engine, 8x8 font, console API, 1bpp helpers
-arch/rv32ec/          Hand-tuned RV32EC assembly kernels and CPU-fed PWM loop
-arch/cortex_m0/       Hand-tuned Thumb-1 Cortex-M0+ assembly kernels and PWM loop
-hal/ch32v003/         Direct-register CH32V003 HAL, linker script, example firmware
-hal/py32f003/         Direct-register PY32F003 HAL, linker script, example firmware
+core/                 Portable C NTSC/PAL video engine, 8x8 font, console, 1bpp helpers
+vga/                  Portable C 16-color VGA engine, 16-color DOS console, 4bpp helpers
+arch/rv32ec/          Hand-tuned RV32EC assembly kernels for NTSC and 16-color VGA
+arch/cortex_m0/       Hand-tuned Thumb-1 Cortex-M0+ assembly kernels for NTSC and VGA
+hal/ch32v003/         Direct-register CH32V003 HALs and examples (NTSC and VGA)
+hal/py32f003/         Direct-register PY32F003 HALs and examples (NTSC and VGA)
 sim/                  QEMU platforms (microbit, sifive_e), tests, cycle analyzer
 cmake/                ARM and RISC-V cross-compilation toolchain files
 ```
@@ -106,7 +140,11 @@ Pass these options to CMake:
 | `NTSC_DOUBLE_BUFFER` | `ON` | Uses a 2-line ping-pong buffer (`OFF` uses a single line) |
 | `NTSC_HAL_USE_DMA` | `ON` | Uses `TIM1_UP` DMA (`OFF` uses the 8-cycle/pixel CPU loop) |
 | `NTSC_LUT_IN_SRAM` | `ON` | Places the 64-byte nibble LUT in SRAM (`OFF` keeps it in Flash) |
-| `NTSC_WIDTH` | `256` | Sets active horizontal width in pixels (multiple of 8) |
+| `NTSC_WIDTH` | `256` | Sets NTSC active horizontal width in pixels (multiple of 8) |
+| `VGA_USE_ASM` | `OFF` | Selects RV32EC or Cortex-M0+ VGA assembly kernels instead of C |
+| `VGA_DOUBLE_BUFFER` | `ON` | Uses a 2-line ping-pong VGA buffer (`OFF` uses a single line) |
+| `VGA_LUT_IN_SRAM` | `ON` | Places the 128-byte VGA LUTs in SRAM (`OFF` keeps them in Flash) |
+| `VGA_WIDTH` | `160` | Sets VGA active horizontal width in pixels (multiple of 8) |
 
 ## Build and Run Simulation
 
@@ -120,18 +158,18 @@ python sim/run_sim.py --asm
 
 The script verifies bit-exact equivalence between C and assembly kernels on both architectures. It saves rendered frames (`text1b`, `text2b`, `fb1bpp`, `callback`) as PPM images in `build/frames/`.
 
-Build the CH32V003 firmware directly:
+Build the CH32V003 NTSC or VGA firmware directly:
 
 ```bash
-cmake -S . -B build/rv32ec -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/riscv-rv32ec.cmake -DNTSC_USE_ASM=ON
-cmake --build build/rv32ec --target fw_ch32v003.elf
+cmake -S . -B build/rv32ec -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/riscv-rv32ec.cmake -DNTSC_USE_ASM=ON -DVGA_USE_ASM=ON
+cmake --build build/rv32ec --target fw_ch32v003.elf fw_vga_ch32v003.elf
 ```
 
-Build the PY32F003 firmware directly:
+Build the PY32F003 NTSC or VGA firmware directly:
 
 ```bash
-cmake -S . -B build/arm-m0 -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/arm-cortex-m0.cmake -DNTSC_USE_ASM=ON
-cmake --build build/arm-m0 --target fw_py32f003.elf
+cmake -S . -B build/arm-m0 -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/arm-cortex-m0.cmake -DNTSC_USE_ASM=ON -DVGA_USE_ASM=ON
+cmake --build build/arm-m0 --target fw_py32f003.elf fw_vga_py32f003.elf
 ```
 
 ## Minimal Example

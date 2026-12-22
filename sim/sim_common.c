@@ -23,34 +23,6 @@ static uint8_t g_ref_line[NTSC_LINE_BUF_SIZE] __attribute__((aligned(4)));
 static uint8_t g_tst_line[NTSC_LINE_BUF_SIZE] __attribute__((aligned(4)));
 #endif
 
-static void sim_puts(const char *s) {
-    while (*s != '\0') {
-        sim_putc(*s++);
-    }
-}
-
-static void sim_put_u32(uint32_t v) {
-    char buf[12];
-    int n = 0;
-    if (v == 0u) {
-        sim_putc('0');
-        return;
-    }
-    while (v != 0u) {
-        uint32_t q = 0u;
-        uint32_t r = v;
-        while (r >= 10u) {
-            r -= 10u;
-            q++;
-        }
-        buf[n++] = (char)('0' + r);
-        v = q;
-    }
-    while (n > 0) {
-        sim_putc(buf[--n]);
-    }
-}
-
 /* Bench marker prevents the compiler from merging benchmark calls. */
 __attribute__((noinline))
 void sim_bench_end(void) {

@@ -61,6 +61,21 @@ One NTSC line equals 3051 cycles at 48 MHz (1525 cycles at 24 MHz). The HBLANK w
 | RV32EC | `text1b` | 869 | 747 | 1.16x | 24.5% | 49.0% | No |
 | RV32EC | `text2b` (row 7 underline) | 1271 | 916 | 1.39x | 30.0% | 60.1% | No |
 
+### Estimated Free CPU Time (48 MHz, NTSC 240p)
+
+One NTSC frame spans 262 lines (16.65 ms, 799,362 cycles at 48 MHz): 192 active lines and 70 blanking lines. The table below adds QEMU 0-wait render cycles, line IRQ overhead (with `CC2` gated off during blanking), and estimated 1-wait-state Flash and DMA bus contention margins (`NTSC_USE_ASM=ON`, `NTSC_LUT_IN_SRAM=ON`).
+
+| Mode (48 MHz, DMA Enabled) | Render (0-wait) | Line IRQs + Bus Margin (est.) | Total Video Load | Free CPU Time | Equivalent Free Clock |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `1bpp` 256x64 (`scale_y = 3`) | 3.6% - 4.1% | 7% - 9% | ~11% - 13% | **~87% - 89%** | ~42 MHz |
+| `1bpp` 256x192 (`scale_y = 1`) | 10.7% - 12.2% | 8% - 10% | ~19% - 22% | **~78% - 81%** | ~37 - 39 MHz |
+| `text1b` 32x24 | 17.1% - 17.9% | 9% - 11% | ~26% - 29% | **~71% - 74%** | ~34 - 36 MHz |
+| `text2b` 32x24 | 18.4% - 22.0% | 9% - 12% | ~27% - 34% | **~66% - 73%** | ~32 - 35 MHz |
+
+- At **24 MHz** (0 Flash wait states, DMA enabled), rendering doubles in frame share. This leaves **~40% to 75% free CPU** depending on the mode.
+- With **DMA disabled** (`NTSC_HAL_USE_DMA=OFF`), active lines consume 82% to 97% of CPU time. The 70 blanking lines remain free, leaving **~25% of each frame (~4.4 ms at 60 Hz, ~200,000 cycles at 48 MHz)** for application code.
+- Real-time scheduling rule: keep `TIM2` (CH32V003) or `TIM3` (PY32F003) at the highest interrupt priority. Do not disable interrupts for more than 1 us during active lines, or horizontal jitter will appear. Run application logic in `main()` during the ~35 to 45 us active-line slices and the ~4.4 ms VBLANK window.
+
 ### Firmware Footprint (`NTSC_USE_ASM=ON`)
 
 | Target | Configuration | Flash (`text + data`) | SRAM (`data + bss`) |

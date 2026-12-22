@@ -50,6 +50,11 @@ At 48 MHz, `TIM1` runs at `ARR = 3` (12 MHz PWM carrier) and `RCR = 1` (8 cycles
 
 Each scanline buffer ends with one extra black duty byte (`NTSC_WIDTH + 1`). When DMA completes, output remains at black level for the front porch without a second interrupt.
 
+### PY32F003 Silicon Notes (Measured on PY32F003F18P6TU @ 48 MHz)
+
+- `DMA1` memory-to-peripheral transfers have a **14-cycle hardware floor** (`3.43 MHz` max with `PSIZE=16-bit`, `16` cycles / `3.00 MHz` with `TIM1_UP` + `PSIZE=32-bit`). Use `NTSC_HAL_USE_DMA=OFF` (`.ramfunc` CPU loop in 0-wait SRAM) for 256 px lines, or `NTSC_WIDTH <= 160` with DMA.
+- Use a `150–180 Ω` series resistor (at 3.3 V) or `270–330 Ω` (at 5 V) with `220–330 pF` to GND on `PA1` (`TIM1_CH4`, AF13) to match PAL/NTSC 1.0 Vpp levels and filter the 12 MHz PWM carrier.
+
 ## Benchmarks (QEMU Trace + Cycle Model)
 
 The harness runs real cross-compiled binaries in QEMU (`microbit` for Cortex-M0 and `sifive_e` for RV32EC). A Python script estimates hardware cycles from Cortex-M0+ TRM and QingKe V2A (0-wait) timing tables for one 256-pixel (32-column) scanline.

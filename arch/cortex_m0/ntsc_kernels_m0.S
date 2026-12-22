@@ -410,8 +410,9 @@ ntsc_render_text2b_asm:
 /* =========================================================================
  * void ntsc_pwm_feed_m0(const uint8_t *src, volatile uint16_t *ccr,
  *                       uint32_t count)
- *   DMA-less fallback: streams duty bytes to TIM1->CCR at 8 cycles/pixel.
+ *   DMA-less fallback in 0-WS SRAM: streams duty bytes to TIM1->CCR.
  * ========================================================================= */
+    .section .ramfunc.ntsc_pwm_feed_m0, "ax", %progbits
     .global ntsc_pwm_feed_m0
     .thumb_func
     .type ntsc_pwm_feed_m0, %function

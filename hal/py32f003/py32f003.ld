@@ -21,6 +21,7 @@ SECTIONS
         . = ALIGN(4);
         _sdata = .;
         *(.data*)
+        *(.ramfunc*)
         . = ALIGN(4);
         _edata = .;
     } > RAM AT > FLASH

@@ -40,11 +40,14 @@ void vga_hal_py32f003_init(vga_video_t *video) {
     PY32_TIM1->EGR = 1u;
     PY32_TIM1->DIER = (1u << 8);        /* UDE */
 
-    /* Map TIM1_UP to DMA1 Ch1: 8-bit SRAM scanline -> 16-bit GPIOA->ODR. */
-    PY32_SYSCFG_CFGR3 = (PY32_SYSCFG_CFGR3 & ~0x1Fu) | PY32_DMA1_CH1_TIM1_UP;
+    /*
+     * Map TIM1_UP with fast ack to DMA1 Ch1 (8-bit SRAM scanline -> 16-bit GPIOA->ODR).
+     * Note: PY32F003 DMA1 M->P has a 14-cycle hardware floor (~3.43 MHz max at 48 MHz).
+     */
+    py32_dma1_ch1_prime();
+    PY32_SYSCFG_CFGR3 = (PY32_SYSCFG_CFGR3 & ~0x3Fu) |
+                        PY32_DMA1_ACKLVL_FAST | PY32_DMA1_CH1_TIM1_UP;
     py32_dma_ch_t *ch1 = &PY32_DMA1->CH[0];
-    ch1->CCR = 0u;
-    PY32_DMA1->IFCR = 0x0Fu;
     ch1->CPAR = (uint32_t)&PY32_GPIOA->ODR;
     ch1->CCR = (1u << 4) | (1u << 7) | (1u << 8) | (3u << 12);
 

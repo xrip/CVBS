@@ -90,6 +90,8 @@ void ntsc_hal_ch32v003_tim2_isr(void) {
         if (g_current_kind == NTSC_LINE_ACTIVE) {
             CH32_TIM2->INTFR = ~(1u << 2);
             CH32_TIM2->DMAINTENR |= (1u << 2);
+            /* Discard stale CC2IF left over from the preceding blanking line. */
+            sr &= ~(1u << 2);
         } else {
             CH32_TIM2->DMAINTENR &= ~(1u << 2);
         }

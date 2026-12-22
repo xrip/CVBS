@@ -30,24 +30,32 @@ void ntsc_hal_py32f003_init(ntsc_video_t *video) {
     PY32_GPIOA->OSPEEDR = (PY32_GPIOA->OSPEEDR & ~(3u << 2))   | (3u << 2);
     PY32_GPIOA->AFRL    = (PY32_GPIOA->AFRL    & ~(0xFu << 4)) | (13u << 4);
 
-    /* Configure TIM1 CH4: 6 MHz pixel DMA rate (RCR=1 @ 48 MHz, RCR=0 @ 24 MHz). */
+    /* Configure TIM1 CH4: 12 MHz PWM carrier (ARR=3). Use OC4PE=0 for CPU-fed pixel edges. */
     PY32_TIM1->CR1 = 0u;
     PY32_TIM1->DIER = 0u;
     PY32_TIM1->PSC = 0u;
     PY32_TIM1->ARR = NTSC_PWM_ARR;
     PY32_TIM1->RCR = (NTSC_SYSCLK_HZ > 24000000u) ? NTSC_PWM_RCR : 0u;
     PY32_TIM1->CCR4 = NTSC_DUTY_BLACK;
+#if NTSC_HAL_USE_DMA
     PY32_TIM1->CCMR2 = (6u << 12) | (1u << 11); /* OC4M = PWM Mode 1, OC4PE = 1 */
+#else
+    PY32_TIM1->CCMR2 = (6u << 12);              /* OC4M = PWM Mode 1, OC4PE = 0 */
+#endif
     PY32_TIM1->CCER = (1u << 12);       /* CC4E */
     PY32_TIM1->BDTR = (1u << 15);       /* MOE */
     PY32_TIM1->EGR = 1u;                /* UG */
 
 #if NTSC_HAL_USE_DMA
-    /* Map TIM1_UP to DMA1 Channel 1 via SYSCFG_CFGR3. */
-    PY32_SYSCFG_CFGR3 = (PY32_SYSCFG_CFGR3 & ~0x1Fu) | PY32_DMA1_CH1_TIM1_UP;
+    /*
+     * Silicon limit (PY32F003F18P6TU @ 48 MHz): DMA1 M->P takes >= 14 cycles/byte
+     * (3.43 MHz max with PSIZE=16-bit). Use NTSC_WIDTH <= 160 with DMA or
+     * NTSC_HAL_USE_DMA=0 (.ramfunc CPU loop) for 256 px.
+     */
+    py32_dma1_ch1_prime();
+    PY32_SYSCFG_CFGR3 = (PY32_SYSCFG_CFGR3 & ~0x3Fu) |
+                        PY32_DMA1_ACKLVL_FAST | PY32_DMA1_CH1_TIM1_UP;
     py32_dma_ch_t *ch1 = &PY32_DMA1->CH[0];
-    ch1->CCR = 0u;
-    PY32_DMA1->IFCR = 0x0Fu;
     ch1->CPAR = (uint32_t)&PY32_TIM1->CCR4;
     /* DIR=1 (M->P), MINC=1, PSIZE=16-bit (01), MSIZE=8-bit (00), PL=VeryHigh (11). */
     ch1->CCR = (1u << 4) | (1u << 7) | (1u << 8) | (3u << 12);
@@ -102,6 +110,8 @@ void ntsc_hal_py32f003_tim3_isr(void) {
         if (g_current_kind == NTSC_LINE_ACTIVE) {
             PY32_TIM3->SR = ~(1u << 2);
             PY32_TIM3->DIER |= (1u << 2);
+            /* Discard stale CC2IF left over from the preceding blanking line. */
+            sr &= ~(1u << 2);
         } else {
             PY32_TIM3->DIER &= ~(1u << 2);
         }
@@ -120,12 +130,18 @@ void ntsc_hal_py32f003_tim3_isr(void) {
         if (g_pending_dma_buf != 0) {
 #if NTSC_HAL_USE_DMA
             py32_dma_ch_t *ch1 = &PY32_DMA1->CH[0];
+            PY32_TIM1->CR1 = 0u;
+            PY32_TIM1->DIER = 0u;
+            PY32_TIM1->CNT = 0u;
+            PY32_TIM1->EGR = 1u;
+            PY32_TIM1->SR = 0u;
             ch1->CCR &= ~1u;
             PY32_DMA1->IFCR = 0x0Fu;
             ch1->CMAR = (uint32_t)g_pending_dma_buf;
             ch1->CNDTR = NTSC_LINE_BUF_SIZE;
             ch1->CCR |= 1u;
             PY32_TIM1->DIER = (1u << 8); /* UDE */
+            PY32_TIM1->CR1 = (1u << 7) | 1u;
 #else
             ntsc_pwm_feed_m0(g_pending_dma_buf,
                              (volatile uint16_t *)&PY32_TIM1->CCR4,

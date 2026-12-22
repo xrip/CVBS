@@ -1,0 +1,12 @@
+build/
+cmake-build-*/
+.idea/
+.vscode/
+*.o
+*.obj
+*.elf
+*.bin
+*.hex
+*.log
+*.ppm
+__pycache__/
